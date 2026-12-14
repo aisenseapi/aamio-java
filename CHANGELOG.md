@@ -4,6 +4,22 @@ Dates are the day the version was committed; this project tags on release and
 the two are the same day. Every entry says what changed for somebody using it,
 not what moved in the source.
 
+## Unreleased
+
+- `LocalStatus.read(home)` says how the owner of an aamio home is doing, from another process and without opening the
+  home: no lock, no key and no network. It reads `local-status.json`, the file an owner writes when it is started with
+  `--monitor` (aamio 0.7.11 on PyPI, aamio 0.8.9 on npm, aamio-php 0.4.9), and answers a map whose `state` is `stopped`
+  after an orderly end, or `unknown` with a `reason`: `no_snapshot`, `stale`, `clock_changed` or `unreadable`. A running
+  owner's counts (`current`) need the system's steady clock, which Java does not promise to share between processes:
+  `LocalStatus.read(home, LocalStatus.nanoTimeSeconds())` gives the clock the owners use on HotSpot on Windows, where
+  it was measured against them, and on Linux, where it was not run for this version. Without a clock a running owner
+  reads as `clock_changed`, never as counts that may be old.
+  `LocalStatus.evaluate(bytes, wallSeconds, steadySeconds)` reads given bytes under given clocks. A reading cannot be
+  changed, nested maps included. A link, a directory or a device in the file's place is `unreadable`.
+  The file is not signed and never says that a message arrived: a receipt does. It is one format in every client, with
+  168 shared cases this package runs. New in this version, and its shape may still change. Read at most every two
+  seconds: on Windows a reader that holds the file open can refuse the owner's write for that moment.
+
 ## 0.3.2 - 2026-11-07
 
 - The domain key format: `DomainKeys.parse`, `DomainKeys.match`, `DomainKeys.make` and `DomainKeys.normaliseDomain`. A website can publish the public keys of

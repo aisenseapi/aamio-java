@@ -196,6 +196,47 @@ are the exact ones the site served, since a list is checked as it was published.
 
 The hosts this client uses by default are in `src/main/java/at/aamio/Hosts.java`, `Hosts.DEFAULT_HOST` and `Hosts.DEFAULT_BOARD`, and no other line of code names a host. Read `https://aamio.at/llms.txt` before changing them, since moves, reserve hosts and what to do while the service is down are announced there, for every aamio service. Change them there to move every default at once, or point one client elsewhere with `new Client(host, keys)` and `new Board(client, host)`. The prefixes in the signing strings, `aamio-v1` and the rest, are protocol and not place, so they stay, or this client stops understanding the others.
 
+## Local status
+
+New in this version, and its shape may still change. An owner started with
+`--monitor` writes `local-status.json` in its home; this reads that file and
+nothing else: no home lock, no identity, no network, and no proof of delivery.
+
+```java
+Map<String, Object> reading = LocalStatus.read(home, LocalStatus.nanoTimeSeconds());
+if ("current".equals(reading.get("state"))) {
+    System.out.println(reading.get("presence"));
+}
+```
+
+`read` wants the owners' clock from its host: whole seconds of
+QueryPerformanceCounter on Windows and of CLOCK_MONOTONIC on Linux.
+`LocalStatus.nanoTimeSeconds()` is `System.nanoTime()` in whole seconds, which
+is that clock on HotSpot (measured on Windows on 14 December 2026). The Java
+specification does not promise it, so on another runtime try it against a
+running owner first. Never give a clock made from the wall clock, or from how
+long the process has run: the first shows old counts as current after the wall
+clock is set back. `LocalStatus.read(home)`, without a clock, withholds the
+counts of a running owner (`unknown` with reason `clock_changed`) and still
+reports a validated `stopped`.
+
+Every reading is one kind of map: unmodifiable, in the order it was made, with
+a `Long` for every count. Only a current one has counters. `Json.write(reading)`
+is its text. `LocalStatus.evaluate(bytes, wallSeconds, steadySeconds)` evaluates
+an in-memory sample; null bytes mean no snapshot.
+
+Read at most every two seconds, and never in a tight loop. On Windows the owner
+cannot replace the file while a reader has it open: in a measurement of 14
+December 2026 one reader that never paused had a quarter of the owner's writes
+refused, and eight nearly all of them. A file that is held by another program
+is waited for, up to about an eighth of a second, before the answer is
+`unreadable`.
+
+A missing file, a missing home and a home that is a file read `no_snapshot`. A
+directory, a link or a pipe in place of the file reads `unreadable`: a link is
+never followed. A file kept by a sync client is an ordinary file. A home on a
+share (`\\server\share`) is refused before anything is opened.
+
 ## Tests
 
 Reader safeguards: allowlists are normalized before sending and retained locally; `keptOut` retains `unverifiedBecause`. Use `board.replies(openedInbox, after, wait)` to enforce that policy; the `(w, id, ...)` overload is listless. Each message is checked and decoded independently. JSON nesting is limited to 128 containers; deeper bodies remain text. The legacy `decode` method trusts supplied fields and is unsafe for remote input: use `decodeAt` or `read`. Old noncanonical base64 trailing bits can still be verified, but key identity comparisons remain exact. A receipt with fewer lines than locally held hashes is a mismatch, not a match of a prefix.

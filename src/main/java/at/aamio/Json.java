@@ -23,7 +23,13 @@ public final class Json {
     }
 
     public static Object parse(String text) {
-        Parser p = new Parser(text);
+        return parse(text, false);
+    }
+
+    // The local observation profile permits only integer tokens without a sign, unique keys,
+    // and the three levels its schema has.
+    static Object parse(String text, boolean statusProfile) {
+        Parser p = new Parser(text, statusProfile);
         p.skip();
         Object value = p.value();
         p.skip();
@@ -149,8 +155,11 @@ public final class Json {
         private int pos;
         private int depth;
 
-        Parser(String s) {
+        private final boolean statusProfile;
+
+        Parser(String s, boolean statusProfile) {
             this.s = s;
+            this.statusProfile = statusProfile;
         }
 
         void skip() {
@@ -161,6 +170,11 @@ public final class Json {
 
         Object value() {
             boolean container = peek() == '{' || peek() == '[';
+            // A status file is three levels deep. Deeper, read on a thread with little stack,
+            // ended in a StackOverflowError before the limit of 128 was met (a review of 14 December 2026).
+            if (container && statusProfile && depth >= 3) {
+                throw err("status nesting exceeds 3 containers");
+            }
             if (container && depth >= 128) {
                 throw err("JSON nesting exceeds 128 containers");
             }
@@ -218,6 +232,9 @@ public final class Json {
                 }
                 pos++;
                 skip();
+                if (statusProfile && m.containsKey(key)) {
+                    throw err("duplicate member");
+                }
                 m.put(key, value());
                 skip();
                 char c = peek();
@@ -284,7 +301,11 @@ public final class Json {
                                 throw err("short unicode escape");
                             }
                             try {
-                                sb.append((char) Integer.parseInt(s.substring(pos, pos + 4), 16));
+                                String hex = s.substring(pos, pos + 4);
+                                if (statusProfile && !hex.matches("[0-9a-fA-F]{4}")) {
+                                    throw err("bad unicode escape");
+                                }
+                                sb.append((char) Integer.parseInt(hex, 16));
                             } catch (NumberFormatException x) {
                                 throw err("bad unicode escape");
                             }
@@ -321,6 +342,10 @@ public final class Json {
                 digits();
             }
             String t = s.substring(start, pos);
+            // No minus sign: -0 is refused as much as -1.
+            if (statusProfile && (!integral || !t.matches("0|[1-9][0-9]*"))) {
+                throw err("expected an integer token");
+            }
             try {
                 if (integral) {
                     try {
